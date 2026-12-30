@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>告警与复核 · 可信异动与复核闭环</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><div class="logo">HQ</div><div>
+    <h1>告警与复核 · 可信异动清单、复核抽样与决策闭环</h1>
+    <p>市场告警是可信底稿上的附加标记，不删除底稿；复核状态回填形成闭环</p>
+  </div></div>
+  <div class="topmeta">2025 冻结测试集 · 任一方法命中 36,302 条<br>生成于 <span id="gen"></span></div>
+</div>
+<nav class="tabs" id="nav"></nav>
+<div class="chips" id="chips"></div>
+<main>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>告警方法与事件类型 <span class="tag">2025 · 36,302 条</span></h3>
+      <p class="note">命中 A/B/C 的组合：A 7,382 · B 30,511 · C 8,051；事件类型是按涨跌幅/量比/|Z| 的规则化提示</p>
+      <div id="eventPie" class="chart sm"></div></div>
+    <div class="panel"><h3>真实复核抽样（R） · 案头初筛分布 <span class="tag">190 条去重样本</span></h3>
+      <p class="note">A/B/C 各取最高分 50 条 + 随机 50 条未报警样本（seed 42），按 (代码,日期) 去重后 190 条；全部待人工复核</p>
+      <div id="deskChart" class="chart sm"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>告警行业 Treemap <span class="tag">Top 20 行业 · 面积 = 告警数</span></h3>
+      <p class="note">块面积 = 该行业 2025 年告警证券日数；颜色越亮 = 平均 |r| 越大（悬浮查看）</p>
+      <div id="treemapChart" class="chart"></div></div>
+    <div class="panel"><h3>告警 · 月份 × 星期 热力图 <span class="tag">2025 · 周一至周五</span></h3>
+      <p class="note">横轴月份、纵轴星期；颜色越亮告警越集中</p>
+      <div id="wdHeat" class="chart"></div></div>
+  </div>
+
+  <div class="section-title">2025 异常告警清单 Top 200（按孤立森林分数降序）· 可检索 / 可按方法筛选</div>
+  <div class="panel">
+    <div class="controls">
+      <input id="q" placeholder="搜索 代码 / 名称 / 行业 / 日期 …">
+      <button data-f="all" class="active">全部</button>
+      <button data-f="A">A 固定阈值</button>
+      <button data-f="B">B 滚动 Z</button>
+      <button data-f="C">C 孤立森林</button>
+      <span class="hint" id="cnt"></span>
+    </div>
+    <div class="tbl-wrap" style="max-height:560px">
+      <table class="tbl">
+        <thead><tr><th>#</th><th>代码</th><th>名称</th><th>日期</th><th>板块</th><th>行业</th><th class="num">涨跌幅</th><th class="num">振幅</th><th class="num">量比</th><th class="num">额比</th><th class="num">|Z|</th><th class="num">IF 分数</th><th>命中</th><th>事件提示</th><th>复核状态</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <p class="note" style="margin-top:6px">注：仅展示 IF 分数最高的 200 条，完整 36,302 条见 data/model/market_alert_2025.csv；复核回填列为待人工复核，不代表已确认违规。</p>
+  </div>
+
+  <div class="grid g2" style="margin-top:14px">
+    <div class="panel"><h3>复核闭环设计</h3>
+      <ul class="bullets">
+        <li><b>清单生成</b>：market_alert_2025.csv（每证券日：r、振幅、量比、额比、hist_std、|Z|、IF 分数、阈值、命中 A/B/C、事件提示、复核状态）。</li>
+        <li><b>复核抽样</b>：review_sheet.csv（190 条去重：A/B/C Top-50 + 随机未报警 50 条，含完整证据串与案头初筛）。</li>
+        <li><b>裁决回填</b>：在 review_sheet.csv 的 review_status 填写 确认 / 误报 / 待定，可统计各方法命中率与待定比例；阈值调整后按同一 run_id 重跑并对比告警量。</li>
+        <li><b>边界声明</b>：案头初筛仅基于量价统计证据，未接入公告/新闻；真实“确认/误报”需人工复核，本页不将其冒充已确认结论。</li>
+      </ul>
+    </div>
+    <div class="panel"><h3>抽样复核样例（前 12 条）</h3>
+      <div class="tbl-wrap" style="max-height:300px">
+        <table class="tbl" id="revTable">
+          <thead><tr><th>代码</th><th>名称</th><th>日期</th><th class="num">涨跌幅</th><th class="num">|Z|</th><th>抽样来源</th><th>案头初筛</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+<div class="foot">
+  <div>决策支持：市场告警清单 + 数据质量复核清单（data/decision/quality_review.csv）+ 复核抽样（data/model/review_sheet.csv）</div>
+  <div>阈值可配置：conf/rules.properties（A=0.11，B=3.0，C=2024 q99 冻结）+ 版本化 run_id</div>
+</div>
+<script src="assets/echarts.min.js"></script>
+<script src="data/data.js"></script>
+<script src="assets/common.js"></script>
+<script>
+renderNav('alerts.html'); renderChips();
+var D=window.DASH, AL=D.alerts;
+document.getElementById('gen').textContent = D.meta.generated_at;
+var rs=AL.review_summary;
+renderKpis('kpis', [
+  {label:'2025 告警（任一方法）', value:intf(AL.total), sub:'A 7,382 · B 30,511 · C 8,051（去重 36,302）', accent:'cyan'},
+  {label:'清单 Top 200 展示', value:'Top 200', sub:'按 IF 分数降序 · 页面可检索/筛选', accent:'blue'},
+  {label:'复核抽样（去重）', value:intf(rs.union_unique), sub:'A/B/C Top-50 + 随机未报警 50', accent:'gold'},
+  {label:'待人工复核', value:intf(rs.review_status_counts['待人工复核']||rs.union_unique), sub:'确认 / 误报 / 待定待回填', accent:'pink'},
+  {label:'案头初筛：超出涨跌停阈值', value:'137', sub:'|r|>9.5% 或 量比≥3 等规则提示', accent:'purple'},
+  {label:'随机未报警对照', value:'50', sub:'用于估计漏报/基线的抽样', accent:'green'}
+]);
+
+chart('eventPie', {
+  tooltip:{...tip, trigger:'item', formatter:'{b}<br><b>{c}</b> 条 ({d}%)'},
+  legend:{bottom:0, textStyle:{color:'#94a3b8',fontSize:11}, itemWidth:10, itemHeight:8},
+  series:[{type:'pie', radius:['40%','68%'], center:['50%','44%'], label:{color:'#cbd7e8', fontSize:11, formatter:'{b}\n{c}'},
+    itemStyle:{borderColor:'#111c31', borderWidth:3},
+    data:AL.event_types.map(function(x,i){return {name:x.name, value:x.value, itemStyle:{color:['#fb7185','#fbbf24','#22d3ee','#a78bfa','#34d399'][i%5]}};})}]
+});
+
+// 案头初筛分布以 review_summary.desk_check_counts 为准（137+47+5+1=190，与 KPI「190 条去重样本」一致）；
+// review_sample 只是前 60 条样例，不能用来画整体分布。
+var deskArr=(AL.review_desk||[]).slice();
+if(!deskArr.length){
+  var desk={}; AL.review_sample.forEach(function(r){ desk[r.desk_check]=(desk[r.desk_check]||0)+1; });
+  deskArr=Object.keys(desk).map(function(k){return {name:k.replace(/（.*$/,''), value:desk[k]};}).sort(function(a,b){return b.value-a.value;});
+}
+chart('deskChart', {
+  grid:{left:150,right:50,top:14,bottom:24},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}},
+  xAxis:{type:'value', ...axisL},
+  yAxis:{type:'category', data:deskArr.map(function(x){return x.name;}).reverse(), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  series:[{type:'bar', barWidth:18, data:deskArr.map(function(x){return x.value;}).reverse(), itemStyle:{color:'#a78bfa',borderRadius:[0,4,4,0]},
+    label:{show:true, position:'right', color:'#cbd7e8', fontSize:11}}]
+});
+
+var DATA=AL.top, filter='all', kw='';
+function render(){
+  var rows=DATA.filter(function(r){
+    if(filter!=='all' && r.hit.indexOf(filter)<0) return false;
+    if(kw && (r.code+' '+r.name+' '+r.industry+' '+r.date).toLowerCase().indexOf(kw)<0) return false;
+    return true;
+  });
+  document.getElementById('cnt').textContent='匹配 '+rows.length+' 条（Top200 展示集）';
+  document.getElementById('tbody').innerHTML=rows.map(function(r,i){
+    var hit=r.hit.split('').map(function(c){return '<span class="pill '+c+'">'+c+'</span>';}).join(' ');
+    var rc=r.r_pct>0?'num-pos':'num-neg';
+    return '<tr><td>'+(i+1)+'</td><td>'+r.code+'</td><td>'+r.name+'</td><td>'+r.date+'</td><td>'+r.board.replace('SZ_','').replace('SH_','')+'</td><td>'+(r.industry||'').replace(/^[A-Z]\d+/, '')+'</td>'+
+      '<td class="num '+rc+'">'+(r.r_pct>0?'+':'')+r.r_pct+'%</td><td class="num">'+r.amp+'%</td><td class="num">'+r.vol_ratio+'</td><td class="num">'+r.amount_ratio+'</td><td class="num">'+r.abs_z+'</td><td class="num"><b>'+r.if_score.toFixed(3)+'</b></td><td>'+hit+'</td><td>'+r.event+'</td><td><span class="pill muted">'+r.review_status+'</span></td></tr>';
+  }).join('');
+}
+document.getElementById('q').addEventListener('input', function(e){ kw=e.target.value.trim().toLowerCase(); render(); });
+document.querySelectorAll('.controls button').forEach(function(b){ b.addEventListener('click', function(){ document.querySelectorAll('.controls button').forEach(function(x){x.classList.remove('active');}); b.classList.add('active'); filter=b.dataset.f; render(); }); });
+render();
+
+document.querySelector('#revTable tbody').innerHTML = AL.review_sample.slice(0,12).map(function(r){
+  return '<tr><td>'+r.code+'</td><td>'+r.name+'</td><td>'+r.date+'</td><td class="num">'+(r.r_pct>0?'+':'')+r.r_pct+'%</td><td class="num">'+r.abs_z+'</td><td>'+r.sampled_by+'</td><td>'+r.desk_check+'</td></tr>';
+}).join('');
+
+// ================= v2 高级图表：行业 Treemap / 月份×星期热力图 =================
+var tm=AL.treemap;
+var tmMax=0; tm.forEach(function(x){ if(x.absr>tmMax) tmMax=x.absr; });
+var tmCols=['#123a55','#155e75','#0e7490','#0891b2','#22d3ee','#fbbf24'];
+chart('treemapChart', {
+  tooltip:{...tip, formatter:function(p){return p.name+'<br><b>'+intf(p.value)+'</b> 条告警 · 平均 |r| '+p.data.absr+'%';}},
+  series:[{type:'treemap', roam:false, nodeClick:false, breadcrumb:{show:false},
+    left:2,right:2,top:4,bottom:4,
+    label:{color:'#f1f7ff', fontSize:11, formatter:function(p){return p.name+'\n'+intf(p.value);}},
+    upperLabel:{show:false},
+    itemStyle:{borderColor:'#0b1324', borderWidth:2, gapWidth:2},
+    data:tm.map(function(x){var t=tmMax? x.absr/tmMax:0; var ci=Math.min(5, Math.floor(t*6)); return {name:x.name, value:x.value, absr:x.absr, itemStyle:{color:tmCols[ci]}};}),
+    levels:[{itemStyle:{borderWidth:0, gapWidth:2}}]
+  }]
+});
+
+var wdNames=['周一','周二','周三','周四','周五'];
+var maxWD=0; AL.wd_heat.forEach(function(x){if(x[2]>maxWD)maxWD=x[2];});
+chart('wdHeat', {
+  tooltip:{...tip, position:'top', formatter:function(p){return (p.value[0]+1)+' 月 · '+wdNames[p.value[1]]+'<br><b>'+intf(p.value[2])+'</b> 条告警';}},
+  grid:{left:52,right:14,top:10,bottom:50},
+  xAxis:{type:'category', data:Array.from({length:12},function(_,i){return (i+1)+'月';}), ...axisL, axisLabel:{color:'#94a3b8',fontSize:10.5}},
+  yAxis:{type:'category', data:wdNames, ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  visualMap:{min:0,max:maxWD, calculable:true, orient:'horizontal', left:'center', bottom:0, itemWidth:10, itemHeight:110, textStyle:{color:'#94a3b8',fontSize:10}, inRange:{color:['#13253d','#155e75','#0ea5e9','#22d3ee','#fbbf24','#fb7185']}},
+  series:[{type:'heatmap', data:AL.wd_heat, label:{show:false}, itemStyle:{borderColor:'#0b1324', borderWidth:1.5, borderRadius:3}}]
+});
+</script>
+</body>
+</html>

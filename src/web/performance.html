@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>性能与扩容 · P1–P4 集群实验与 10 TB 估算</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><div class="logo">HQ</div><div>
+    <h1>性能与扩容 · 规模对照、并行度、输入布局与压缩</h1>
+    <p>同一基准作业 BenchAgg（与主清洗同规则的字段校验 + 按证券聚合）· 三节点 YARN（2 NodeManager × 2 vCore / 2.5GB）</p>
+  </div></div>
+  <div class="topmeta">先核对输出一致性，再比较成本；加速比 = 单机耗时 / 集群耗时<br>生成于 <span id="gen"></span></div>
+</div>
+<nav class="tabs" id="nav"></nav>
+<div class="chips" id="chips"></div>
+<main>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>P1 规模对照：单机 Python vs 三节点 MapReduce <span class="tag">10–470 万行 · HF 主源</span></h3>
+      <p class="note">横轴：实际输入行数（万行，按整只证券分片嵌套）；纵轴：端到端耗时（秒，中位数，1 预热 + 3 正式）；对数刻度</p>
+      <div id="p1Chart" class="chart lg"></div></div>
+    <div class="panel"><h3>P1 明细与交叉点 <span class="tag">行/秒 与 加速比</span></h3>
+      <p class="note">相同输入文件、相同校验规则；单机基线在 master 节点本地磁盘读取（同一台 VM），MR 走 HDFS 三节点</p>
+      <div class="tbl-wrap" style="max-height:360px">
+        <table class="tbl" id="p1Table">
+          <thead><tr><th>规模</th><th class="num">实际行数</th><th class="num">Python 中位(s)</th><th class="num">MR 中位(s)</th><th class="num">MR 行/秒</th><th class="num">加速比</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>P1 成本效率：每百万行耗时 <span class="tag">秒 / 百万行 · 越低越好</span></h3>
+      <p class="note">把端到端耗时按实际行数归一化后的对数刻度对比：单机 Python 稳定在 ~5–6 秒/百万行；MR 从 470 秒/百万行降到 48 秒/百万行（启动开销被摊薄）</p>
+      <div id="perMillion" class="chart"></div></div>
+    <div class="panel"><h3>P1 吞吐：行/秒 <span class="tag">对数刻度</span></h3>
+      <p class="note">MR 吞吐随规模从 2,126 行/秒提升到 20,688 行/秒（约 9.7 倍）；单机 Python 稳定在 ~18 万行/秒</p>
+      <div id="rowsPerSec" class="chart"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>P2 Reducer 并行度 <span class="tag">100 万行 · Reducer 1/2/3/6/9</span></h3>
+      <p class="note">柱：作业耗时中位数（s）；折线：倾斜度 = 最慢 Reduce 耗时 / Reduce 中位耗时。R=1/2/6 中位 72–74s，R=3/9 79–81s（差 &lt;10s，属噪声）→ Reduce 阶段非瓶颈</p>
+      <div id="p2Chart" class="chart"></div></div>
+    <div class="panel"><h3>P2 明细 <span class="tag">最慢任务 / 中位耗时 / 启动等待</span></h3>
+      <p class="note">每任务耗时来自 JobHistoryServer REST（/ws/v1/history/mapreduce/jobs/&lt;job&gt;/tasks）；平均等待 = Reduce 任务启动时间 − 作业开始时间（含 AM 启动、调度与 Map 完成等待）。Reduce 任务 elapsed 含 shuffle 等待，非纯 Reduce 计算时间</p>
+      <div class="tbl-wrap" style="max-height:330px">
+        <table class="tbl" id="p2Table">
+          <thead><tr><th class="num">Reducer</th><th class="num">中位耗时(s)</th><th class="num">最慢 Reduce(s)</th><th class="num">Reduce 中位(s)</th><th class="num">倾斜度</th><th class="num">平均等待(s)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>P3 输入布局：小文件 vs 分片 vs 合并 <span class="tag">同内容 96,690 行 / 100 只证券</span></h3>
+      <p class="note">柱：Map 任务数（左轴）；折线：端到端耗时中位数（右轴）。小文件=100 个单证券文件；分片=1 个 14MB 文件；合并=1 个同内容文件</p>
+      <div id="p3Chart" class="chart"></div></div>
+    <div class="panel"><h3>P4 Map 输出压缩 <span class="tag">100 万行 · 无压缩 vs GzipCodec</span></h3>
+      <p class="note">柱：Shuffle 字节（KB，左轴；经 Combiner 聚合后仅 44.8→20.9 KB，−53%）；折线：端到端耗时中位数（右轴）；另见表中 CPU 时间</p>
+      <div id="p4Chart" class="chart"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>P3 / P4 明细</h3>
+      <div class="tbl-wrap" style="max-height:260px">
+        <table class="tbl" id="p34Table">
+          <thead><tr><th>实验</th><th>配置</th><th class="num">Map 数</th><th class="num">中位耗时(s)</th><th class="num">Shuffle(KB)</th><th class="num">CPU(ms)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div></div>
+    <div class="panel"><h3>课程思考题：10 TB 时如何分片与定 Reduce 数</h3>
+      <ul class="bullets" id="tbList"></ul>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>测量协议与结论</h3>
+    <ul class="bullets">
+      <li><b>输入与一致性</b>：P1–P4 均使用 HF 主源真实分片（按整只证券嵌套：96,690 → 453,293 → 1,034,049 → 2,861,020 → 4,740,964 行）；每配置预热 1 次 + 正式 3 次；MR 输出与单机 Python 汇总结果逐证券核对一致（shard1：100/100 代码，count / amount / volume 全一致）。</li>
+      <li><b>加速比与交叉点（未出现）</b>：10–470 万行内单机 Python 始终更快——0.61→25.83s vs 三节点 MR 45.5→229.2s（加速比 0.01–0.11×，MR 慢 9–75 倍）。原因：① MR 固定启动约 35–45s（AM、容器申请、调度）；② 本基准是轻量 CSV 校验+聚合，单机单核约 18 万行/秒；③ 集群仅 4 vCore（AM 占 1），52 个 Map 约需 17 波；④ Combiner 后 Shuffle 仅 0.2MB，Shuffle 不是瓶颈。MR 行/秒随规模从 2,126 升至 20,688（启动摊薄），但渐近吞吐仍低于单机 → 该轻量负载不适配本小集群；分布式收益应看更重作业（Job1 1.85GB shuffle、Job2 723MB）与更大规模。</li>
+      <li><b>并行度</b>：R=1/2/6 中位 72–74s，R=3/9 为 79–81s（差 &lt;10s，属测量噪声）；最慢 Reduce 21–31s、倾斜度 1.00–1.12。Reduce 阶段不是瓶颈（总时间由启动+Map 决定），100 万行轻量作业无需增加 Reducer；Reduce 任务 elapsed 含 shuffle 等待，非纯计算时间。</li>
+      <li><b>输入布局</b>：单证券小文件 100 个 Map、250.0s；1 个百只分片或合并单文件仅 1 个 Map、33.7–33.8s → 小文件惩罚 7.4 倍（100 Map 在 4 vCore 下约 25 波；即便本地化率 100%，启动/调度开销仍占主导）。按 100 只/片或合并可避免。</li>
+      <li><b>压缩取舍</b>：GzipCodec 把 Map 输出物化字节 / Shuffle 从 44.8KB 降到 20.9KB（−53%），但本作业经 Combiner 后 Shuffle 仅 44.8KB（占输入 0.004%），总耗时 66.8→65.3s、CPU 56.5→56.8s 均无显著变化 → 压缩收益取决于 Shuffle 绝对量；对 Job1（1.85GB）/ Job2（723MB）这类才值得实测启用。</li>
+    </ul>
+  </div>
+</main>
+<div class="foot">
+  <div>BenchAgg：字段校验 + 按证券聚合（count/amount/volume）；与单机 Python single_bench.py 同规则、同输入</div>
+  <div>证据：data/bench/runs.csv · logs/bench_*.log · JobHistoryServer 任务级耗时 · data/model/bench_summary.json</div>
+</div>
+<script src="assets/echarts.min.js"></script>
+<script src="data/data.js"></script>
+<script src="assets/common.js"></script>
+<script>
+renderNav('performance.html'); renderChips();
+var D=window.DASH; document.getElementById('gen').textContent = D.meta.generated_at;
+var P=D.performance;
+if(!P.available){
+  document.getElementById('kpis').innerHTML='<div class="kpi"><div class="label">性能实验</div><div class="value">RUNNING</div><div class="sub">P1–P4 正在后台执行，完成后刷新本页</div></div>';
+} else {
+  renderKpis('kpis', P.kpis || []);
+  var p1=P.p1.rows||[];
+  chart('p1Chart', {
+    grid:{left:56,right:24,top:40,bottom:36},
+    tooltip:{...tip, trigger:'axis'},
+    legend:{...leg, data:['三节点 MapReduce（中位）','单机 Python（中位）']},
+    xAxis:{type:'category', data:p1.map(function(x){return (x.actual_rows/10000).toFixed(0)+'万';}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+    yAxis:{type:'log', ...axisL, name:'秒（对数）', nameTextStyle:{color:'#64748b'}},
+    series:[{name:'三节点 MapReduce（中位）', type:'line', symbol:'circle', symbolSize:7, data:p1.map(function(x){return x.mr_median;}), lineStyle:{color:'#22d3ee',width:2.2}, itemStyle:{color:'#22d3ee'}, label:{show:true, color:'#22d3ee', fontSize:10, formatter:function(p){return p.value+'s';}}},
+            {name:'单机 Python（中位）', type:'line', symbol:'diamond', symbolSize:8, data:p1.map(function(x){return x.py_median;}), lineStyle:{color:'#fbbf24',width:2.2}, itemStyle:{color:'#fbbf24'}, label:{show:true, color:'#fbbf24', fontSize:10, formatter:function(p){return p.value+'s';}}}]
+  });
+  document.querySelector('#p1Table tbody').innerHTML = p1.map(function(x){
+    return '<tr><td>'+x.config+'</td><td class="num">'+intf(x.actual_rows)+'</td><td class="num">'+x.py_median.toFixed(2)+'</td><td class="num">'+x.mr_median.toFixed(1)+'</td><td class="num">'+intf(x.mr_rows_per_s)+'</td><td class="num"><b>'+x.speedup.toFixed(2)+'×</b></td></tr>';
+  }).join('');
+
+  var p2=P.p2.rows||[];
+  chart('p2Chart', {
+    grid:{left:52,right:58,top:40,bottom:30},
+    tooltip:{...tip, trigger:'axis'},
+    legend:{...leg, data:['作业耗时中位(s)','倾斜度（最慢/中位）']},
+    xAxis:{type:'category', data:p2.map(function(x){return 'R='+x.reducers;}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:12}},
+    yAxis:[{type:'value',...axisL,name:'秒',nameTextStyle:{color:'#64748b'}},{type:'value',...axisL,name:'倾斜度',nameTextStyle:{color:'#64748b'},splitLine:{show:false}}],
+    series:[{name:'作业耗时中位(s)', type:'bar', barWidth:34, data:p2.map(function(x){return x.median_sec;}), itemStyle:{color:'#60a5fa',borderRadius:[4,4,0,0]}, label:{show:true, position:'top', color:'#cbd7e8', fontSize:10.5, formatter:'{c}s'}},
+            {name:'倾斜度（最慢/中位）', type:'line', yAxisIndex:1, data:p2.map(function(x){return x.skew;}), lineStyle:{color:'#fbbf24',width:2}, itemStyle:{color:'#fbbf24'}}]
+  });
+  document.querySelector('#p2Table tbody').innerHTML = p2.map(function(x){
+    return '<tr><td class="num">'+x.reducers+'</td><td class="num">'+x.median_sec.toFixed(1)+'</td><td class="num">'+x.slowest_reduce.toFixed(1)+'</td><td class="num">'+x.median_reduce.toFixed(1)+'</td><td class="num">'+x.skew.toFixed(2)+'</td><td class="num">'+x.avg_wait.toFixed(1)+'</td></tr>';
+  }).join('');
+
+  var p3=P.p3.rows||[];
+  chart('p3Chart', {
+    grid:{left:52,right:56,top:40,bottom:36},
+    tooltip:{...tip, trigger:'axis'},
+    legend:{...leg, data:['Map 任务数','端到端耗时中位(s)']},
+    xAxis:{type:'category', data:p3.map(function(x){return x.label;}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+    yAxis:[{type:'value',...axisL,name:'Map 数',nameTextStyle:{color:'#64748b'}},{type:'value',...axisL,name:'秒',nameTextStyle:{color:'#64748b'},splitLine:{show:false}}],
+    series:[{name:'Map 任务数', type:'bar', barWidth:34, data:p3.map(function(x){return x.maps;}), itemStyle:{color:'#a78bfa',borderRadius:[4,4,0,0]}, label:{show:true, position:'top', color:'#cbd7e8', fontSize:10.5}},
+            {name:'端到端耗时中位(s)', type:'line', yAxisIndex:1, data:p3.map(function(x){return x.median_sec;}), lineStyle:{color:'#22d3ee',width:2.2}, itemStyle:{color:'#22d3ee'}, label:{show:true, color:'#22d3ee', fontSize:10}}]
+  });
+  var p4=P.p4.rows||[];
+  chart('p4Chart', {
+    grid:{left:56,right:56,top:40,bottom:30},
+    tooltip:{...tip, trigger:'axis'},
+    legend:{...leg, data:['Shuffle 字节(KB)','端到端耗时中位(s)']},
+    xAxis:{type:'category', data:p4.map(function(x){return x.label;}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11.5}},
+    yAxis:[{type:'value',...axisL,name:'KB',nameTextStyle:{color:'#64748b'}},{type:'value',...axisL,name:'秒',nameTextStyle:{color:'#64748b'},splitLine:{show:false}}],
+    series:[{name:'Shuffle 字节(KB)', type:'bar', barWidth:48, data:p4.map(function(x){return x.shuffle_kb;}), itemStyle:{color:['#64748b','#34d399'],borderRadius:[4,4,0,0]}, label:{show:true, position:'top', color:'#cbd7e8', fontSize:10.5, formatter:'{c} KB'}},
+            {name:'端到端耗时中位(s)', type:'line', yAxisIndex:1, data:p4.map(function(x){return x.median_sec;}), lineStyle:{color:'#fbbf24',width:2.2}, itemStyle:{color:'#fbbf24'}, label:{show:true, color:'#fbbf24', fontSize:10}}]
+  });
+  var rows=[]; p3.forEach(function(x){rows.push(['P3 输入布局',x.label,x.maps,x.median_sec,'','']);}); p4.forEach(function(x){rows.push(['P4 压缩',x.label,'',x.median_sec,x.shuffle_kb+' KB',x.cpu_ms]);});
+  document.querySelector('#p34Table tbody').innerHTML=rows.map(function(r){return '<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td class="num">'+r[2]+'</td><td class="num">'+r[3]+'</td><td class="num">'+r[4]+'</td><td class="num">'+r[5]+'</td></tr>';}).join('');
+  document.getElementById('tbList').innerHTML=(P.ten_tb.items||[]).map(function(s){return '<li>'+s+'</li>';}).join('');
+}
+
+// ================= v2 高级图表：每百万行成本 / 吞吐曲线 =================
+if(P.available){
+  var PM=P.per_million||[];
+  chart('perMillion', {
+    grid:{left:56,right:16,top:38,bottom:30},
+    tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){return p[0].name+'<br>'+p.map(function(s){return s.marker+s.seriesName+' <b>'+s.value+'</b> 秒/百万行';}).join('<br>');}},
+    legend:{...leg, data:['三节点 MR（秒/百万行）','单机 Python（秒/百万行）']},
+    xAxis:{type:'category', data:PM.map(function(x){return x.config;}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+    yAxis:{type:'log', ...axisL, name:'秒/百万行', nameTextStyle:{color:'#64748b'}},
+    series:[{name:'三节点 MR（秒/百万行）', type:'bar', barWidth:26, data:PM.map(function(x){return x.mr;}), itemStyle:{color:grad('#22d3ee','#0e7490',true), borderRadius:[4,4,0,0]}, label:{show:true, position:'top', color:'#7dd3fc', fontSize:10}},
+            {name:'单机 Python（秒/百万行）', type:'line', data:PM.map(function(x){return x.py;}), symbol:'diamond', symbolSize:8, lineStyle:{color:'#fbbf24',width:2}, itemStyle:{color:'#fbbf24'}, label:{show:true, color:'#fbbf24', fontSize:10}}]
+  });
+
+  var P1=P.p1.rows||[];
+  chart('rowsPerSec', {
+    grid:{left:60,right:20,top:38,bottom:30},
+    tooltip:{...tip, trigger:'axis', formatter:function(p){return p[0].name+'<br>'+p.map(function(s){return s.marker+s.seriesName+' <b>'+intf(s.value)+'</b> 行/秒';}).join('<br>');}},
+    legend:{...leg, data:['三节点 MR 行/秒','单机 Python 行/秒']},
+    xAxis:{type:'category', data:P1.map(function(x){return x.config;}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+    yAxis:{type:'log', ...axisL, name:'行/秒', nameTextStyle:{color:'#64748b'}},
+    series:[{name:'三节点 MR 行/秒', type:'line', data:P1.map(function(x){return x.mr_rows_per_s;}), symbol:'circle', symbolSize:7, lineStyle:{color:'#22d3ee',width:2.2}, itemStyle:{color:'#22d3ee'}, areaStyle:{color:'rgba(34,211,238,.08)'}, label:{show:true, color:'#7dd3fc', fontSize:10, formatter:function(p){return intf(p.value);}}},
+            {name:'单机 Python 行/秒', type:'line', data:P1.map(function(x){return x.py_rows_per_s;}), symbol:'diamond', symbolSize:8, lineStyle:{color:'#fbbf24',width:2}, itemStyle:{color:'#fbbf24'}, label:{show:true, color:'#fbbf24', fontSize:10, formatter:function(p){return intf(p.value);}}}]
+  });
+}
+</script>
+</body>
+</html>

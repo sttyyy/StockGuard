@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hive 结果层 · Hive SQL 汇总与对账</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><div class="logo">HQ</div><div>
+    <h1>Hive 结果层 · Hive SQL 驱动的结果汇总与对账</h1>
+    <p>master 上部署 Hive 2.1.0 + Derby 内嵌 metastore（MR 执行引擎）· 6 张 EXTERNAL 表直接读 HDFS 既有结果 · 10 条 HQL</p>
+  </div></div>
+  <div class="topmeta">与 Java Counters 对账：<b>6/6 表行数一致 · 5/5 跳过原因一致</b><br>生成于 <span id="gen"></span></div>
+</div>
+<nav class="tabs" id="nav"></nav>
+<div class="chips" id="chips"></div>
+<main>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>Hive 外部表清单 <span class="tag">EXTERNAL TABLE → HDFS 原目录，不复制数据</span></h3>
+      <div class="tbl-wrap" style="max-height:300px">
+        <table class="tbl" id="tables">
+          <thead><tr><th>表名</th><th class="num">行数</th><th class="num">列</th><th>HDFS 路径</th><th>说明</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div></div>
+    <div class="panel"><h3>HQL 查询执行日志 <span class="tag">hive -f 02_queries.sql</span></h3>
+      <div class="tbl-wrap" style="max-height:430px">
+        <table class="tbl" id="qlog">
+          <thead><tr><th>#</th><th>HQL</th><th class="num">返回行</th><th class="num">耗时(s)</th><th>说明</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>年度 × 板块：平均 |Z| 热力图 <span class="tag">dwd_features 4.63M 行聚合</span></h3>
+      <p class="note">数值为可评分证券日的平均绝对 Z 分数；颜色越亮波动越大（双创 2024–2025 明显更高）</p>
+      <div id="yearBoardHeat" class="chart"></div></div>
+    <div class="panel"><h3>年度 × 板块：平均日涨跌幅 <span class="tag">%</span></h3>
+      <p class="note">按年份分组、板块为系列的柱状图（OTHER 仅数百行，未画入）；2025 年双创平均涨幅最高</p>
+      <div id="yearBoardBar" class="chart"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>月度告警趋势（Hive Q5）<span class="tag">A / B / C 堆叠</span></h3>
+      <p class="note">2025 年 12 个月的告警数；4 月为全年高峰（6,094 条），与当日异常波动集中一致</p>
+      <div id="hiveMonth" class="chart"></div></div>
+    <div class="panel"><h3>命中组合画像（Hive Q4）<span class="tag">7 组 hit · 六维归一化雷达</span></h3>
+      <p class="note">各维按该维最大值归一化为 0–100：|r| 绝对值、振幅、量比、额比、|Z|、IF 分数</p>
+      <div id="hitRadar" class="chart"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>告警行业 Top14（Hive Q3）<span class="tag">条数 + 平均 |r|</span></h3>
+      <p class="note">电子/通信设备、化学原料、专用设备位列前三；条形长度为告警数</p>
+      <div id="hiveIndustry" class="chart lg"></div></div>
+    <div class="panel"><h3>2025 行业画像：平均 |r| × 平均 |Z| <span class="tag">气泡=可评分证券日 · Hive Q8</span></h3>
+      <p class="note">横轴平均 |r|（%）、纵轴平均 |Z|；气泡越大可评分证券日越多；悬浮看行业</p>
+      <div id="hiveIndustryScatter" class="chart lg"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>告警最多的证券 Top15（Hive Q7 · join secstats）</h3>
+      <div class="tbl-wrap" style="max-height:none">
+        <table class="tbl" id="topStocks">
+          <thead><tr><th>#</th><th>代码</th><th>名称</th><th>行业</th><th class="num">告警数</th><th class="num">最高 IF</th><th class="num">平均 |Z|</th><th class="num">有效日</th><th class="num">可评分日</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div></div>
+    <div class="panel"><h3>对账校验：Hive 行数 vs Java Counters <span class="tag">Q9 / Q10</span></h3>
+      <div class="tbl-wrap" style="max-height:430px">
+        <table class="tbl" id="valTable">
+          <thead><tr><th>校验项</th><th class="num">Hive</th><th class="num">Java Counters</th><th>结果</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div></div>
+  </div>
+
+  <div class="panel">
+    <h3>Hive 结果层落地说明</h3>
+    <ul class="bullets">
+      <li><b>安装位置</b>：Hive 2.1.0 安装在 <span class="hl">master</span> 的 <code>/home/hadoop/hive-2.1.0</code>（168MB），复用课程实验的 Hadoop 2.6.2 / JDK8；metastore 使用 Derby 内嵌（<code>~/hive-metastore/metastore_db</code>，无需 MySQL），执行引擎 <code>hive.execution.engine=mr</code>，因此每个聚合都是一次真实的 YARN MapReduce 作业。</li>
+      <li><b>表设计</b>：6 张 EXTERNAL 表指向 HDFS 既有目录（ods_trusted、dwd_features、dws_secstats、dwd_skip、ads_alerts_2025、dim_universe），列按位置映射文本列；ads_alerts_2025 与 dim_universe 用 <code>skip.header.line.count=1</code> 跳过表头。</li>
+      <li><b>查询</b>：10 条 HQL 覆盖年度×板块画像、板块×方法、行业 Top、命中画像、月度趋势、来源结构、告警 Top 证券（join）、行业特征（join）、行数对账、跳过原因对账；结果由 <code>INSERT OVERWRITE LOCAL DIRECTORY</code> 落到 master 本地后转 JSON。</li>
+      <li><b>对账结论</b>：6 张表行数与 Java Counters 完全一致（trusted 4,837,780、features 4,629,734、secstats 5,351、skip 208,046、alerts 36,302、universe 5,352）；5 类跳过原因也逐项一致 → 说明 Hive 结果层与 MapReduce 结果层口径一致、可交叉验证。</li>
+    </ul>
+  </div>
+</main>
+<div class="foot">
+  <div>Hive 2.1.0 · Derby embedded · MR engine · database stock_dw · 6 EXTERNAL tables · 10 HQL（Q1–Q10）</div>
+  <div>证据：logs/hive/hive_queries.log · data/hive/hive_results.json · screenshots/S09_hive.png</div>
+</div>
+<script src="assets/echarts.min.js"></script>
+<script src="data/data.js"></script>
+<script src="assets/common.js"></script>
+<script>
+renderNav('hive.html'); renderChips();
+var D=window.DASH, H=D.hive;
+document.getElementById('gen').textContent = D.meta.generated_at;
+if(!H.available){
+  document.getElementById('kpis').innerHTML='<div class="kpi"><div class="label">Hive 结果层</div><div class="value">数据未生成</div><div class="sub">请先运行 Hive 查询并 build_hive_results.py</div></div>';
+} else {
+  var qm=H.query_meta||[];
+  var valOk=(H.validation||[]).filter(function(x){return x.match;}).length;
+  var skipOk=(H.skip_validation||[]).filter(function(x){return x.match;}).length;
+  var totTime=0; qm.forEach(function(x){ if(x.time_sec) totTime+=x.time_sec; });
+  renderKpis('kpis', [
+    {label:'Hive 外部表', value:'6 张', sub:'EXTERNAL → HDFS · 不复制数据', accent:'cyan'},
+    {label:'HQL 查询', value:qm.length+' 条', sub:'Q1–Q10 · 真实 YARN MR 作业', accent:'blue'},
+    {label:'Hive 引擎', value:'2.1.0', sub:'Derby metastore · MR · master', accent:'purple'},
+    {label:'对账一致', value:valOk+'/'+(H.validation||[]).length, sub:'表行数 vs Java Counters', accent:'green'},
+    {label:'跳过原因一致', value:skipOk+'/'+(H.skip_validation||[]).length, sub:'Q10 vs Job2 Counters', accent:'gold'},
+    {label:'查询总耗时', value:Math.round(totTime)+'s', sub:'10 条 HQL 串行 · 4.63M 行主表聚合', accent:'pink'}
+  ]);
+  document.querySelector('#tables tbody').innerHTML = (H.tables||[]).map(function(t){
+    return '<tr><td><b>'+t.name+'</b></td><td class="num">'+intf(t.rows)+'</td><td class="num">'+t.cols+'</td><td style="font-size:11px;color:#8fa3bd">'+t.location+'</td><td>'+t.desc+'</td></tr>';
+  }).join('');
+  document.querySelector('#qlog tbody').innerHTML = qm.map(function(q){
+    return '<tr><td><span class="pill '+(q.id==='Q9'||q.id==='Q10'?'green':'B')+'">'+q.id+'</span></td><td style="font-size:11px">'+q.key+'</td><td class="num">'+q.rows+'</td><td class="num">'+(q.time_sec==null?'—':q.time_sec.toFixed(1))+'</td><td style="font-size:11px">'+q.desc+'</td></tr>';
+  }).join('');
+
+  // 年度×板块 热力图
+  var YB=H.q1_year_board||[];
+  var years=Array.from(new Set(YB.map(function(x){return x.yr;}))).sort();
+  var boards=['SH_MAIN','SZ_MAIN','SH_STAR','SZ_CHINEXT'];
+  var bCN={SH_MAIN:'沪市主板',SZ_MAIN:'深市主板',SH_STAR:'科创板',SZ_CHINEXT:'创业板',OTHER:'其他'};
+  var ybMap={}; YB.forEach(function(x){ ybMap[x.yr+'|'+x.board]=x; });
+  var hd=[]; YB.forEach(function(x){ if(boards.indexOf(x.board)>=0) hd.push([boards.indexOf(x.board), years.indexOf(x.yr), x.avg_absz]); });
+  var hdMax=0; hd.forEach(function(x){ if(x[2]>hdMax) hdMax=x[2]; });
+  chart('yearBoardHeat', {
+    tooltip:{...tip, position:'top', formatter:function(p){var r=ybMap[years[p.value[1]]+'|'+boards[p.value[0]]]; return years[p.value[1]]+' · '+bCN[boards[p.value[0]]]+'<br>平均 |Z| <b>'+r.avg_absz+'</b> · 平均涨跌 '+r.avg_ret_pct+'%<br>可评分 '+intf(r.scoreable_days)+' · 上涨占比 '+r.up_ratio_pct+'%';}},
+    grid:{left:58,right:18,top:10,bottom:54},
+    xAxis:{type:'category', data:boards.map(function(b){return bCN[b];}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:10.5}},
+    yAxis:{type:'category', data:years.map(function(y){return y+' 年';}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+    visualMap:{min:0.7,max:hdMax,orient:'horizontal',left:'center',bottom:0,itemWidth:10,itemHeight:120,textStyle:{color:'#94a3b8',fontSize:10},inRange:{color:['#13253d','#155e75','#0ea5e9','#22d3ee','#fbbf24','#fb7185']}},
+    series:[{type:'heatmap', data:hd, label:{show:true,color:'#e8eef9',fontSize:10.5,formatter:function(p){return p.value[2].toFixed(2);}}, itemStyle:{borderColor:'#0b1324',borderWidth:2,borderRadius:4}}]
+  });
+
+  // 年度×板块 平均涨跌 分组柱
+  chart('yearBoardBar', {
+    tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}},
+    legend:{...leg, data:boards.map(function(b){return bCN[b];})},
+    grid:{left:52,right:16,top:34,bottom:28},
+    xAxis:{type:'category', data:years.map(function(y){return y+' 年';}), ...axisL},
+    yAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}},
+    series:boards.map(function(b,i){
+      return {name:bCN[b], type:'bar', barMaxWidth:18, data:years.map(function(y){var r=ybMap[y+'|'+b]; return r? r.avg_ret_pct:null;}), itemStyle:{color:['#22d3ee','#60a5fa','#a78bfa','#f472b6'][i], borderRadius:[3,3,0,0]}};
+    })
+  });
+
+  // 月度告警 堆叠柱
+  var MO=H.q5_month_alerts||[];
+  chart('hiveMonth', {
+    tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}},
+    legend:{...leg, data:['A 固定阈值','B 滚动 Z','C 孤立森林']},
+    grid:{left:50,right:16,top:34,bottom:30},
+    xAxis:{type:'category', data:MO.map(function(x){return x.ym.slice(5)+'月';}), ...axisL},
+    yAxis:{type:'value', ...axisL},
+    series:[{name:'A 固定阈值', type:'bar', stack:'m', data:MO.map(function(x){return x.a;}), itemStyle:{color:'#fbbf24'}, barMaxWidth:26},
+            {name:'B 滚动 Z', type:'bar', stack:'m', data:MO.map(function(x){return x.b;}), itemStyle:{color:'#60a5fa'}},
+            {name:'C 孤立森林', type:'bar', stack:'m', data:MO.map(function(x){return x.c;}), itemStyle:{color:'#f472b6',borderRadius:[3,3,0,0]}}]
+  });
+
+  // 命中组合画像 雷达（归一化）
+  var HP=H.q4_hit_profile||[];
+  var dims=[['avg_ret_pct','|r| %',function(x){return Math.abs(x.avg_ret_pct);}],['avg_amp_pct','振幅',function(x){return x.avg_amp_pct;}],['avg_vr','量比',function(x){return x.avg_vr;}],['avg_ar','额比',function(x){return x.avg_ar;}],['avg_absz','|Z|',function(x){return x.avg_absz;}],['avg_score','IF 分数',function(x){return x.avg_score;}]];
+  var mx={}; dims.forEach(function(d){ mx[d[0]]=Math.max.apply(null, HP.map(d[2])); });
+  var hpCols=['#22d3ee','#34d399','#fbbf24','#fb7185','#a78bfa','#60a5fa','#f472b6'];
+  chart('hitRadar', {
+    tooltip:{...tip, trigger:'item'},
+    legend:{...leg, data:HP.map(function(x){return x.hit;}), top:0},
+    radar:{indicator:dims.map(function(d){return {name:d[1], max:100};}), radius:'60%', center:['50%','56%'], splitNumber:4,
+      axisName:{color:'#cbd7e8',fontSize:10.5},
+      splitLine:{lineStyle:{color:'rgba(148,163,184,.18)'}},
+      splitArea:{areaStyle:{color:['rgba(148,163,184,.03)','rgba(148,163,184,.07)']}},
+      axisLine:{lineStyle:{color:'rgba(148,163,184,.28)'}}},
+    series:[{type:'radar', data:HP.map(function(x,i){
+      return {name:x.hit, value:dims.map(function(d){return Math.round(d[2](x)/mx[d[0]]*1000)/10;}), symbolSize:4, lineStyle:{width:1.6,color:hpCols[i%7]}, itemStyle:{color:hpCols[i%7]}, areaStyle:{opacity:.05,color:hpCols[i%7]}};
+    })}]
+  });
+
+  // 行业 Top14
+  var IT=H.q3_industry_top||[];
+  chart('hiveIndustry', {
+    tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){var r=IT[p[0].dataIndex]; return r.industry+'<br><b>'+intf(r.cnt)+'</b> 条告警 · '+r.stocks+' 只证券<br>平均 |r| '+r.avg_ret_pct+'% · 平均量比 '+r.avg_vr+' · IF '+r.avg_score;}},
+    grid:{left:186,right:60,top:8,bottom:22},
+    xAxis:{type:'value', ...axisL},
+    yAxis:{type:'category', data:IT.map(function(x){return x.industry;}).reverse(), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:10.5}},
+    series:[{type:'bar', barWidth:14, data:IT.map(function(x){return x.cnt;}).reverse(), itemStyle:{color:function(p){return grad('#22d3ee','#6366f1',false);}, borderRadius:[0,4,4,0]}, label:{show:true, position:'right', color:'#cbd7e8', fontSize:10}}]
+  });
+
+  // 行业气泡
+  var IF8=H.q8_industry_features||[];
+  chart('hiveIndustryScatter', {
+    tooltip:{...tip, trigger:'item', formatter:function(p){var r=IF8[p.dataIndex]; return r.industry+'<br>可评分 '+intf(r.scoreable_days)+' 证券日 · '+r.stocks+' 只<br>平均 |r| '+r.avg_absret_pct+'% · 平均 |Z| '+r.avg_absz+'<br>Z>3 占比 '+r.z3_share_pct+'%';}},
+    grid:{left:54,right:24,top:26,bottom:40},
+    xAxis:{type:'value', ...axisL, name:'平均 |r| %', nameTextStyle:{color:'#64748b'}, scale:true},
+    yAxis:{type:'value', ...axisL, name:'平均 |Z|', nameTextStyle:{color:'#64748b'}, scale:true},
+    series:[{type:'scatter', data:IF8.map(function(x){return [x.avg_absret_pct, x.avg_absz, x.scoreable_days];}),
+      symbolSize:function(v){return Math.max(8, Math.sqrt(v[2])/9);},
+      itemStyle:{color:function(p){var s=IF8[p.dataIndex].z3_share_pct; return s>=5? '#fb7185' : (s>=3? '#fbbf24' : '#22d3ee');}, opacity:.82, borderColor:'rgba(255,255,255,.25)'},
+      label:{show:true, position:'right', color:'#9fb3cd', fontSize:9.5, formatter:function(p){return IF8[p.dataIndex].industry.replace(/^[A-Z]\d+/, '').slice(0,6);}}}
+    ]
+  });
+
+  // Top 证券
+  document.querySelector('#topStocks tbody').innerHTML=(H.q7_top_stocks||[]).map(function(r,i){
+    return '<tr><td>'+(i+1)+'</td><td>'+r.sec_code+'</td><td>'+r.nm+'</td><td style="font-size:11px">'+String(r.industry||'').replace(/^[A-Z]\d+/,'')+'</td><td class="num"><b>'+r.cnt+'</b></td><td class="num">'+(+r.max_score).toFixed(3)+'</td><td class="num">'+r.avg_absz+'</td><td class="num">'+intf(r.valid_days)+'</td><td class="num">'+intf(r.scoreable_days)+'</td></tr>';
+  }).join('');
+
+  // 对账
+  var vr=(H.validation||[]).map(function(x){return '<tr><td>'+x.metric+'</td><td class="num">'+intf(x.hive)+'</td><td class="num">'+intf(x.java)+'</td><td>'+(x.match?'<span class="pill green">✓ 一致</span>':'<span class="pill red">✗ 不一致</span>')+'</td></tr>';});
+  (H.skip_validation||[]).forEach(function(x){ vr.push('<tr><td>skip · '+x.reason+'</td><td class="num">'+intf(x.hive)+'</td><td class="num">'+intf(x.java)+'</td><td>'+(x.match?'<span class="pill green">✓ 一致</span>':'<span class="pill red">✗ 不一致</span>')+'</td></tr>'); });
+  document.querySelector('#valTable tbody').innerHTML=vr.join('');
+}
+</script>
+</body>
+</html>

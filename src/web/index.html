@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>总览 · 多源证券行情数据治理与自适应异常波动检测</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><div class="logo">HQ</div><div>
+    <h1>多源证券行情数据治理与自适应异常波动检测</h1>
+    <p>基于 Hadoop 三节点集群 · 数据治理 → 时序特征 → 三方法对比 → 复核闭环</p>
+  </div></div>
+  <div class="topmeta">数据源：公开数据集 <b>zcxi/suju</b>（CC-BY-4.0）+ 新浪财经公开日线<br>
+    窗口 2022-01-04 ~ 2025-12-31 · 生成于 <span id="gen"></span></div>
+</div>
+<nav class="tabs" id="nav"></nav>
+<div class="chips" id="chips"></div>
+<main>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>数据治理漏斗 <span class="tag">行级</span></h3>
+      <p class="note">双源原始 957.9 万行 → 可信底稿 483.8 万行（每证券日唯一）→ 可评分 463.0 万行（六维特征齐全）</p>
+      <div id="funnelChart" class="chart sm"></div></div>
+    <div class="panel"><h3>可评分证券日的年度分布 <span class="tag">2022–2025</span></h3>
+      <p class="note">时间切分：2022–2023 训练（217.99 万）· 2024 校准（121.30 万）· 2025 冻结测试（123.68 万）</p>
+      <div id="yearChart" class="chart sm"></div></div>
+  </div>
+
+  <div class="section-title">数据流全景（Sankey）<small>来源结构 → 可信底稿 → 可评分 → 训练/校准/测试 → 2025 告警；每一层流量数值守恒</small></div>
+  <div class="panel" style="margin-bottom:14px">
+    <div id="sankeyChart" class="chart xxl"></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>2025 年市场日度走势 <span class="tag">全市场可评分证券日均值</span></h3>
+      <p class="note">左轴：日平均涨跌幅（%）；右轴：上涨证券占比（%）</p>
+      <div id="dailyTrend" class="chart"></div></div>
+    <div class="panel"><h3>2025 年三种方法的日告警量 <span class="tag">A 固定阈值 · B 滚动 Z · C 孤立森林</span></h3>
+      <p class="note">阈值：|r|&gt;11% ｜ |Z|&gt;3 ｜ IF 分数 &gt; 0.7130（2024 验证期第 99 百分位，冻结）</p>
+      <div id="dailyAlerts" class="chart"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>关键质量仪表盘 <span class="tag">可评分覆盖率 · 源间一致率 · 缺陷检出率</span></h3>
+      <p class="note">三个核心验收指标；一致率 99.9999% 来自 4,740,960 / 4,740,964 可比对证券日</p>
+      <div id="gaugeChart" class="chart"></div></div>
+    <div class="panel"><h3>2025 告警 · 月份 × 方法 热力图 <span class="tag">A / B / C</span></h3>
+      <p class="note">12 个月 × 3 种方法的告警数；颜色越亮告警越集中（3 月、11 月为高峰）</p>
+      <div id="monthHeat" class="chart"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>2025 年可评分证券日涨跌幅分布 <span class="tag">n=1,236,800</span></h3>
+      <p class="note">横轴为日涨跌幅（%，两侧截断至 ±21%），纵轴为证券日数</p>
+      <div id="rHist" class="chart"></div></div>
+    <div class="panel"><h3>可评分证券日的跳过原因 <span class="tag">覆盖率 95.7%</span></h3>
+      <p class="note">来自 Job2 的 208,046 个被跳过证券日；主因：前史不足 20 日、辅源无成交额</p>
+      <div id="skipChart" class="chart"></div></div>
+  </div>
+
+  <div class="grid g23">
+    <div class="panel"><h3>2025 年告警行业分布 Top 12 <span class="tag">任一方法命中</span></h3>
+      <p class="note">按申万/东财行业门类统计（命中证券日数）</p>
+      <div id="industryChart" class="chart sm"></div></div>
+    <div class="panel"><h3>告警事件类型 <span class="tag">规则化描述</span></h3>
+      <p class="note">依据当日涨跌幅、量比、|Z| 生成的复核提示，不构成投资建议</p>
+      <div id="eventPie" class="chart sm"></div></div>
+  </div>
+</main>
+<div class="foot">
+  <div>数据治理：Job1 跨文件去重 + 双源裁决（MultipleOutputs 四路输出）｜特征：Job2 按证券分区、日期升序二次排序、20 日窗口</div>
+  <div>模型：scikit-learn IsolationForest(n_estimators=200, max_samples=256, random_state=42) · threshold=2024 q99</div>
+</div>
+<script src="assets/echarts.min.js"></script>
+<script src="data/data.js"></script>
+<script src="assets/common.js"></script>
+<script>
+renderNav('index.html'); renderChips();
+var D = window.DASH, O = D.overview;
+document.getElementById('gen').textContent = D.meta.generated_at;
+renderKpis('kpis', O.kpis);
+
+chart('funnelChart', {
+  grid:{left:110,right:110,top:16,bottom:24},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){return p[0].name+'<br><b>'+intf(p[0].value)+'</b> 行';}},
+  xAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:function(v){return (v/10000).toFixed(0)+'万';}}},
+  yAxis:{type:'category', data:O.funnel.map(function(x){return x.name;}).reverse(), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:12}},
+  series:[{type:'bar', barWidth:26, data:O.funnel.map(function(x){return x.value;}).reverse(),
+    itemStyle:{borderRadius:[0,5,5,0], color:function(p){return ['#34d399','#60a5fa','#22d3ee'][p.dataIndex];}},
+    label:{show:true, position:'right', color:'#e6edf7', fontSize:12, formatter:function(p){return intf(p.value);}}}]
+});
+
+var yColors=['#2f6fb7','#3b82f6','#22d3ee','#34d399'];
+var ySeries = O.yearly.map(function(x, i){
+  return {value:x.value, itemStyle:{color:yColors[i], borderRadius:[5,5,0,0]}};
+});
+chart('yearChart', {
+  grid:{left:60,right:22,top:28,bottom:28},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){return p[0].name+' 年<br><b>'+intf(p[0].value)+'</b> 证券日';}},
+  xAxis:{type:'category', data:O.yearly.map(function(x){return x.name+' 年';}), ...axisL},
+  yAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:function(v){return (v/10000).toFixed(0)+'万';}}},
+  series:[{type:'bar', barWidth:46, data:ySeries,
+    label:{show:true, position:'top', color:'#cbd7e8', fontSize:11, formatter:function(p){return intf(p.value);}}}]
+});
+
+chart('dailyTrend', {
+  grid:{left:56,right:60,top:32,bottom:34},
+  tooltip:{...tip, trigger:'axis'},
+  legend:{...leg, data:['平均涨跌幅(%)','上涨占比(%)']},
+  xAxis:{type:'category', data:O.daily.map(function(x){return x.date;}), ...axisL, axisLabel:{...axisL.axisLabel, interval:24, rotate:0}},
+  yAxis:[{type:'value', name:'涨跌幅 %', nameTextStyle:{color:'#64748b'}, ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}},
+         {type:'value', name:'上涨占比 %', nameTextStyle:{color:'#64748b'}, ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}, splitLine:{show:false}}],
+  series:[{name:'平均涨跌幅(%)', type:'line', showSymbol:false, data:O.daily.map(function(x){return x.mean_r;}), lineStyle:{color:'#22d3ee', width:2}, itemStyle:{color:'#22d3ee'}, areaStyle:{color:'rgba(34,211,238,.12)'}},
+          {name:'上涨占比(%)', type:'line', yAxisIndex:1, showSymbol:false, data:O.daily.map(function(x){return x.up_ratio;}), lineStyle:{color:'#fbbf24', width:1.6}, itemStyle:{color:'#fbbf24'}}]
+});
+
+chart('dailyAlerts', {
+  grid:{left:46,right:20,top:36,bottom:34},
+  tooltip:{...tip, trigger:'axis'},
+  legend:{...leg, data:['A 固定阈值','B 滚动 Z','C 孤立森林']},
+  xAxis:{type:'category', data:O.daily.map(function(x){return x.date;}), ...axisL, axisLabel:{...axisL.axisLabel, interval:24}},
+  yAxis:[{type:'value', ...axisL, name:'告警数', nameTextStyle:{color:'#64748b'}}],
+  series:[{name:'A 固定阈值', type:'line', showSymbol:false, data:O.daily.map(function(x){return x.a;}), lineStyle:{color:'#fbbf24', width:1.5}, itemStyle:{color:'#fbbf24'}},
+          {name:'B 滚动 Z', type:'line', showSymbol:false, data:O.daily.map(function(x){return x.b;}), lineStyle:{color:'#60a5fa', width:1.5}, itemStyle:{color:'#60a5fa'}},
+          {name:'C 孤立森林', type:'line', showSymbol:false, data:O.daily.map(function(x){return x.c;}), lineStyle:{color:'#f472b6', width:1.5}, itemStyle:{color:'#f472b6'}}]
+});
+
+chart('rHist', {
+  grid:{left:52,right:20,top:26,bottom:30},
+  tooltip:{...tip, trigger:'axis', formatter:function(p){return '涨跌幅 '+p[0].data[0]+'%<br>证券日 <b>'+intf(p[0].data[1])+'</b>';}},
+  xAxis:{type:'value', min:-21, max:21, ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}},
+  yAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:function(v){return v>=10000? (v/10000).toFixed(0)+'万':v;}}},
+  series:[{type:'bar', data:O.r_hist.map(function(x){return [x.x, x.y];}), barWidth:'92%', itemStyle:{color:'#3b82f6'}}]
+});
+
+chart('skipChart', {
+  grid:{left:110,right:70,top:10,bottom:24},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){return p[0].name+'<br><b>'+intf(p[0].value)+'</b> 证券日';}},
+  xAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:function(v){return (v/10000).toFixed(0)+'万';}}},
+  yAxis:{type:'category', data:O.skip.map(function(x){return x.name;}).reverse(), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11.5}},
+  series:[{type:'bar', barWidth:20, data:O.skip.map(function(x){return x.value;}).reverse(), itemStyle:{color:'#a78bfa', borderRadius:[0,4,4,0]},
+    label:{show:true, position:'right', color:'#e6edf7', fontSize:11, formatter:function(p){return intf(p.value);}}}]
+});
+
+chart('industryChart', {
+  grid:{left:130,right:60,top:8,bottom:24},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){return p[0].name+'<br><b>'+intf(p[0].value)+'</b> 条告警';}},
+  xAxis:{type:'value', ...axisL},
+  yAxis:{type:'category', data:O.industry_alerts.map(function(x){return x.name;}).reverse(), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  series:[{type:'bar', barWidth:16, data:O.industry_alerts.map(function(x){return x.value;}).reverse(), itemStyle:{color:'#22d3ee', borderRadius:[0,4,4,0]},
+    label:{show:true, position:'right', color:'#cbd7e8', fontSize:10.5}}]
+});
+
+chart('eventPie', {
+  tooltip:{...tip, trigger:'item', formatter:'{b}<br><b>{c}</b> 条 ({d}%)'},
+  legend:{bottom:0, textStyle:{color:'#94a3b8',fontSize:11}, itemWidth:10, itemHeight:8},
+  series:[{type:'pie', radius:['42%','68%'], center:['50%','44%'], label:{color:'#cbd7e8', fontSize:11, formatter:'{b}\n{c}'},
+    itemStyle:{borderColor:'#111c31', borderWidth:3},
+    data:O.event_types.map(function(x,i){return {name:x.name, value:x.value, itemStyle:{color:['#fb7185','#fbbf24','#22d3ee','#a78bfa','#34d399'][i%5]}};})}]
+});
+
+// ================= v2 高级图表：Sankey / Gauge / Month×Method 热力图 =================
+var SK=O.sankey;
+chart('sankeyChart', {
+  tooltip:{...tip, trigger:'item', formatter:function(p){
+    if(p.dataType==='edge'){return p.data.source+' → '+p.data.target+'<br><b>'+intf(p.data.value)+'</b>';}
+    return p.name;
+  }},
+  series:[{type:'sankey', left:22, right:150, top:8, bottom:8, nodeWidth:15, nodeGap:11, draggable:false,
+    emphasis:{focus:'adjacency'},
+    data:SK.nodes.map(function(n,i){return {name:n, itemStyle:{color:['#22d3ee','#fbbf24','#60a5fa','#94a3b8','#34d399','#a78bfa','#f472b6','#38bdf8','#64748b','#fb7185'][i], borderColor:'rgba(255,255,255,.18)', borderWidth:1}};}),
+    links:SK.links,
+    label:{color:'#eef6ff', fontSize:11.5, fontWeight:500, backgroundColor:'rgba(7,13,25,.72)', padding:[2,6], borderRadius:4},
+    lineStyle:{color:'gradient', opacity:.32, curveness:.52}}]
+});
+
+var gauges=[
+ {name:'可评分覆盖率', value:95.7, c1:'#22d3ee', c2:'#34d399'},
+ {name:'源间一致率', value:99.9999, c1:'#60a5fa', c2:'#a78bfa'},
+ {name:'缺陷检出率', value:100, c1:'#fbbf24', c2:'#fb7185'}
+];
+chart('gaugeChart', {series: gauges.map(function(g,i){
+  return {type:'gauge', center:[(17+i*33)+'%','56%'], radius:'82%', startAngle:215, endAngle:-35, min:0, max:100, splitNumber:5,
+    progress:{show:true,width:10,itemStyle:{color:grad(g.c1,g.c2,true)}},
+    axisLine:{lineStyle:{width:10,color:[[1,'rgba(148,163,184,.13)']]}},
+    axisTick:{show:false}, splitLine:{show:false}, axisLabel:{show:false}, pointer:{show:false}, anchor:{show:false},
+    title:{offsetCenter:[0,'92%'], color:'#93a7c2', fontSize:11.5},
+    detail:{offsetCenter:[0,'22%'], formatter:function(v){ if(v===100) return '100%'; if(v>=99.999) return '99.9999%'; return v.toFixed(1)+'%'; }, color:'#f1f7ff', fontSize:19, fontWeight:700},
+    data:[{value:g.value, name:g.name}]
+  };
+})});
+
+var maxMH=0; O.month_heat.forEach(function(x){ if(x[2]>maxMH) maxMH=x[2]; });
+chart('monthHeat', {
+  tooltip:{...tip, position:'top', formatter:function(p){return O.month_labels[p.value[0]]+' 月 · '+O.method_short[p.value[1]]+'<br><b>'+intf(p.value[2])+'</b> 条告警';}},
+  grid:{left:92,right:18,top:10,bottom:58},
+  xAxis:{type:'category', data:O.month_labels.map(function(m){return m+'月';}), ...axisL, axisLabel:{color:'#94a3b8',fontSize:10.5}},
+  yAxis:{type:'category', data:O.method_short, ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  visualMap:{min:0,max:maxMH, calculable:true, orient:'horizontal', left:'center', bottom:0, itemWidth:10, itemHeight:120, textStyle:{color:'#94a3b8',fontSize:10}, inRange:{color:['#13253d','#155e75','#0ea5e9','#22d3ee','#fbbf24','#fb7185']}},
+  series:[{type:'heatmap', data:O.month_heat, label:{show:true, color:'#e8eef9', fontSize:9.5}, itemStyle:{borderColor:'#0b1324', borderWidth:2, borderRadius:4}, emphasis:{itemStyle:{shadowBlur:6, shadowColor:'rgba(34,211,238,.6)'}}}]
+});
+</script>
+</body>
+</html>

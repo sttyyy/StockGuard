@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>异常检测对比 · 固定阈值 vs 滚动 Z vs 孤立森林</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><div class="logo">HQ</div><div>
+    <h1>异常检测对比 · 同一批可评分证券日、同一时间切分</h1>
+    <p>A 固定阈值 |r|&gt;11% ｜ B 滚动 Z 分数 |Z|&gt;3 ｜ C 孤立森林（2024 校准、2025 冻结测试）</p>
+  </div></div>
+  <div class="topmeta">训练 2022–2023（20 万分层样本）· 校准 2024 · 测试 2025<br>生成于 <span id="gen"></span></div>
+</div>
+<nav class="tabs" id="nav"></nav>
+<div class="chips" id="chips"></div>
+<main>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid g3">
+    <div class="panel"><h3>2025 测试集告警量 <span class="tag">n=1,236,800</span></h3>
+      <p class="note">三种方法在同一 2025 可评分集合上的命中数（不同预算，仅作量级对比）</p>
+      <div id="flagBar" class="chart sm"></div></div>
+    <div class="panel"><h3>三种方法的交集 <span class="tag">Jaccard 0.12–0.20</span></h3>
+      <p class="note">A∩B=5,114 · A∩C=2,619 · B∩C=3,985 · 三者同时命中 2,076</p>
+      <div id="overlapChart" class="chart sm"></div></div>
+    <div class="panel"><h3>等预算 Top-20 对照 <span class="tag">每日取分数最高 20 条</span></h3>
+      <p class="note">2025 测试集注入 1% 量价扰动（12,368 条）；每日 Top-20 中注入样本占比的日均值；随机基线 = 1%</p>
+      <div id="eqChart" class="chart sm"></div></div>
+  </div>
+
+  <div class="grid g23c">
+    <div class="panel"><h3>2025 测试集 异常散点：日涨跌幅 × 量比 <span class="tag">随机 6,500 个可评分证券日</span></h3>
+      <p class="note">横轴日涨跌幅（%，±22% 内）；纵轴量比（>15 截断）；按命中着色：灰=未告警、金=A、蓝=B、粉=C（同一点可被多方法命中，多次绘制）</p>
+      <div id="scatterChart" class="chart lg"></div></div>
+    <div class="panel"><h3>三方法六维雷达 <span class="tag">% · 同轴 0–45</span></h3>
+      <p class="note">精确率 / 召回率 / F1 / 价格类召回 / 联合类召回 / 等预算 Top-20 占比；B（蓝）面积最大</p>
+      <div id="radarChart" class="chart lg"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>量价扰动：分类型召回率 <span class="tag">2025 测试集 · 1% 注入 · 三组等分</span></h3>
+      <p class="note">价格组 4,122 条（四价×1±4%/±8%）· 放量组 4,122 条（量×3/×6）· 量价联合组 4,124 条</p>
+      <div id="typeChart" class="chart"></div></div>
+    <div class="panel"><h3>扰动强度分层召回率 <span class="tag">p 价格幅度 · v 量放大倍数</span></h3>
+      <p class="note">价格扰动：+4%/+8%/−4%/−8%；放量：3×/6×；联合：两者组合</p>
+      <div id="strengthChart" class="chart"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>2025 告警 · 月份 × 方法 热力图 <span class="tag">A / B / C</span></h3>
+      <p class="note">12 个月 × 3 种方法；颜色越亮告警越集中</p>
+      <div id="monthHeat" class="chart"></div></div>
+    <div class="panel"><h3>2025 每日告警量</h3>
+      <div id="dailyChart" class="chart"></div></div>
+  </div>
+
+  <div class="panel">
+    <h3>整体扰动检出表现 <span class="tag">precision / recall / F1</span></h3>
+    <p class="note">2025 测试集共 1,236,800 行，注入 12,368 条；FP 为该集合上的全部误报（含原始告警）</p>
+    <div class="tbl-wrap" style="max-height:250px">
+      <table class="tbl" id="overallTable">
+        <thead><tr><th>方法</th><th class="num">TP</th><th class="num">FP</th><th class="num">FN</th><th class="num">精确率</th><th class="num">召回率</th><th class="num">F1</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>结果解读（按 V2.0 “若模型没有改善，按异常类型解释并保留基线”）</h3>
+    <ul class="bullets">
+      <li><b>固定阈值 A（|r|&gt;11%）</b>：仅 7,382 条（0.60%），对 4–8% 的价格扰动召回仅 6.0%；阈值由涨跌停制度约束，主板几乎不可能超过 11%，适合作为“课程基线”，不适合作为主检测器。</li>
+      <li><b>滚动 Z 分数 B（|Z|&gt;3）</b>：30,511 条（2.47%），价格类扰动召回 41.3%、联合 40.1%；等预算 Top-20 命中占比 <b>21.3%</b>（随机 1% 的 21 倍），三法中最好。但纯放量仅 2.9%：Z 只衡量收益偏离，对“放量”不敏感。</li>
+      <li><b>孤立森林 C（2024 q99 阈值=0.7130）</b>：8,051 条（0.65%），放量类召回 5.6%、联合 14.5%，整体 F1 8.1%，<b>未优于 B</b>；对本实验的单日价格扰动（r/|Z| 极端值）辨识弱，因为训练集已包含大量涨跌停等极端样本，树模型对“孤立的单维极端”不敏感。</li>
+      <li><b>结论</b>：在给定六维特征与固定参数下，<b>滚动 Z 分数是更稳的基线</b>；孤立森林对量价联合异常有一定补充价值，但需更多特征（如换手、行业相对收益）或半监督标签才能超过统计基线。该结论来自冻结测试集，未据测试结果回调阈值。</li>
+    </ul>
+  </div>
+</main>
+<div class="foot">
+  <div>IsolationForest(n_estimators=200, max_samples=256, contamination=auto, random_state=42, n_jobs=-1) · 6 维特征：[r, amplitude, vol_ratio, amount_ratio, hist_std, abs_z]</div>
+  <div>阈值冻结：2024 验证期分数第 99 百分位 = <span id="th"></span>；2025 只做最终测试，未重新选阈值</div>
+</div>
+<script src="assets/echarts.min.js"></script>
+<script src="data/data.js"></script>
+<script src="assets/common.js"></script>
+<script>
+renderNav('anomaly.html'); renderChips();
+var D=window.DASH, A=D.anomaly;
+document.getElementById('gen').textContent = D.meta.generated_at;
+document.getElementById('th').textContent = A.threshold;
+var f=A.flags;
+renderKpis('kpis', [
+  {label:'A 固定阈值 |r|>11%', value:intf(f.A), sub:'命中率 '+(f.A/1236800*100).toFixed(2)+'% · 7,382 条', accent:'gold'},
+  {label:'B 滚动 Z |Z|>3', value:intf(f.B), sub:'命中率 '+(f.B/1236800*100).toFixed(2)+'% · 30,511 条', accent:'blue'},
+  {label:'C 孤立森林 q99', value:intf(f.C), sub:'阈值 '+A.threshold+' · 8,051 条', accent:'pink'},
+  {label:'任一方法命中', value:intf(f.any), sub:'去重后 36,302 条（2.93% 证券日）', accent:'cyan'},
+  {label:'等预算 Top-20 最好', value:'B：21.3%', sub:'A 7.65% · C 9.98% · 随机 1%', accent:'green'},
+  {label:'扰动实验召回（F1 最好）', value:'B：28.1%', sub:'A 4.15% · C 6.98% · n=12,368', accent:'purple'}
+]);
+
+chart('flagBar', {
+  grid:{left:56,right:20,top:30,bottom:28},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){return p[0].name+'<br><b>'+intf(p[0].value)+'</b> 条（'+(p[0].value/1236800*100).toFixed(2)+'%）';}},
+  xAxis:{type:'category', data:['A 固定阈值','B 滚动 Z','C 孤立森林'], ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11.5}},
+  yAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:function(v){return (v/1000)+'k';}}},
+  series:[{type:'bar', barWidth:44, data:[{value:f.A,itemStyle:{color:'#fbbf24',borderRadius:[5,5,0,0]}},{value:f.B,itemStyle:{color:'#60a5fa',borderRadius:[5,5,0,0]}},{value:f.C,itemStyle:{color:'#f472b6',borderRadius:[5,5,0,0]}}],
+    label:{show:true, position:'top', color:'#e6edf7', fontSize:11, formatter:function(p){return intf(p.value);}}}]
+});
+
+var ov=A.overlap;
+chart('overlapChart', {
+  grid:{left:96,right:60,top:12,bottom:24},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}},
+  xAxis:{type:'value', ...axisL},
+  yAxis:{type:'category', data:['A∩B','A∩C','B∩C','A∩B∩C','任一命中'], ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  series:[{type:'bar', barWidth:16, data:[ov.A_and_B,ov.A_and_C,ov.B_and_C,ov.all_three,ov.any], itemStyle:{color:function(p){return p.dataIndex===4?'#22d3ee':'#a78bfa';}, borderRadius:[0,4,4,0]},
+    label:{show:true, position:'right', color:'#cbd7e8', fontSize:10.5, formatter:function(p){return intf(p.value);}}}]
+});
+
+chart('eqChart', {
+  grid:{left:50,right:20,top:30,bottom:26},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){return p[0].name+'<br>Top-20 注入占比 <b>'+p[0].value+'%</b>';}},
+  xAxis:{type:'category', data:A.equal_budget.map(function(x){return x.method;}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  yAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}},
+  series:[{type:'bar', barWidth:44, data:A.equal_budget.map(function(x,i){return {value:x.share, itemStyle:{color:['#fbbf24','#60a5fa','#f472b6'][i], borderRadius:[5,5,0,0]}};}),
+    label:{show:true, position:'top', color:'#e6edf7', fontSize:11, formatter:'{c}%'},
+    markLine:{silent:true, symbol:'none', lineStyle:{color:'#fb7185', type:'dashed'}, data:[{yAxis:1, label:{formatter:'随机 1%', color:'#fb7185'}}]}}]
+});
+
+chart('typeChart', {
+  grid:{left:50,right:20,top:38,bottom:26},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}},
+  legend:{...leg, data:['A 固定阈值','B 滚动 Z','C 孤立森林']},
+  xAxis:{type:'category', data:A.type_table.map(function(x){return x.type;}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:12}},
+  yAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}},
+  series:[barSeries('A 固定阈值', A.type_table.map(function(x){return x['A 固定阈值'];}), '#fbbf24'),
+          barSeries('B 滚动 Z', A.type_table.map(function(x){return x['B 滚动 Z'];}), '#60a5fa'),
+          barSeries('C 孤立森林', A.type_table.map(function(x){return x['C 孤立森林'];}), '#f472b6')]
+});
+
+var st=A.strength_table;
+chart('strengthChart', {
+  grid:{left:48,right:16,top:36,bottom:44},
+  tooltip:{...tip, trigger:'axis'},
+  legend:{...leg, data:['A 固定阈值','B 滚动 Z','C 孤立森林']},
+  xAxis:{type:'category', data:st.map(function(x){return x.strength;}), ...axisL, axisLabel:{...axisL.axisLabel, rotate:40, fontSize:10}},
+  yAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}},
+  series:[{name:'A 固定阈值', type:'line', symbol:'circle', symbolSize:5, data:st.map(function(x){return x['A 固定阈值'];}), lineStyle:{color:'#fbbf24'}, itemStyle:{color:'#fbbf24'}},
+          {name:'B 滚动 Z', type:'line', symbol:'circle', symbolSize:5, data:st.map(function(x){return x['B 滚动 Z'];}), lineStyle:{color:'#60a5fa'}, itemStyle:{color:'#60a5fa'}},
+          {name:'C 孤立森林', type:'line', symbol:'circle', symbolSize:5, data:st.map(function(x){return x['C 孤立森林'];}), lineStyle:{color:'#f472b6'}, itemStyle:{color:'#f472b6'}}]
+});
+
+document.querySelector('#overallTable tbody').innerHTML = A.overall_table.map(function(r,i){
+  return '<tr><td><span class="pill '+['A','B','C'][i]+'">'+r.method+'</span></td><td class="num">'+intf(r.TP)+'</td><td class="num">'+intf(r.FP)+'</td><td class="num">'+intf(r.FN)+'</td><td class="num">'+r.precision+'%</td><td class="num">'+r.recall+'%</td><td class="num"><b>'+r.F1+'%</b></td></tr>';
+}).join('');
+
+chart('dailyChart', {
+  grid:{left:44,right:14,top:36,bottom:28},
+  tooltip:{...tip, trigger:'axis'},
+  legend:{...leg, data:['A 固定阈值','B 滚动 Z','C 孤立森林']},
+  xAxis:{type:'category', data:A.daily.map(function(x){return x.date;}), ...axisL, axisLabel:{...axisL.axisLabel, interval:30}},
+  yAxis:{type:'value', ...axisL},
+  series:[{name:'A 固定阈值', type:'line', showSymbol:false, data:A.daily.map(function(x){return x.a;}), lineStyle:{color:'#fbbf24',width:1.4}, itemStyle:{color:'#fbbf24'}},
+          {name:'B 滚动 Z', type:'line', showSymbol:false, data:A.daily.map(function(x){return x.b;}), lineStyle:{color:'#60a5fa',width:1.4}, itemStyle:{color:'#60a5fa'}},
+          {name:'C 孤立森林', type:'line', showSymbol:false, data:A.daily.map(function(x){return x.c;}), lineStyle:{color:'#f472b6',width:1.4}, itemStyle:{color:'#f472b6'}}]
+});
+
+// ================= v2 高级图表：异常散点 / 三方法雷达 / 月份×方法热力图 =================
+var SC=A.scatter;
+function scData(pred){return SC.filter(pred).filter(function(p){return Math.abs(p.r)<=22;}).map(function(p){return [p.r, p.vr, p.sc, p.az, p.amp];});}
+var scSeries=[
+ {name:'未告警', type:'scatter', data:scData(function(p){return p.a===0&&p.b===0&&p.c===0;}), symbolSize:4, itemStyle:{color:'rgba(148,163,184,.35)'}, large:true},
+ {name:'A 命中', type:'scatter', data:scData(function(p){return p.a===1;}), symbolSize:6, itemStyle:{color:'rgba(251,191,36,.85)'}, z:3},
+ {name:'B 命中', type:'scatter', data:scData(function(p){return p.b===1;}), symbolSize:5, itemStyle:{color:'rgba(96,165,250,.72)'}, z:2},
+ {name:'C 命中', type:'scatter', data:scData(function(p){return p.c===1;}), symbolSize:6, itemStyle:{color:'rgba(244,114,182,.85)'}, z:3}
+];
+chart('scatterChart', {
+  grid:{left:52,right:14,top:36,bottom:30},
+  tooltip:{...tip, trigger:'item', formatter:function(p){var v=p.value; return 'r '+v[0]+'% · 量比 '+v[1]+' · |Z| '+v[3]+' · 振幅 '+v[4]+'%<br>IF 分数 '+v[2];}},
+  legend:{...leg, data:scSeries.map(function(s){return s.name;})},
+  xAxis:{type:'value', min:-22, max:22, ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}, name:'日涨跌幅', nameTextStyle:{color:'#64748b'}},
+  yAxis:{type:'value', min:0, max:15, ...axisL, name:'量比', nameTextStyle:{color:'#64748b'}},
+  series: scSeries
+});
+
+var RD=A.radar;
+chart('radarChart', {
+  tooltip:{...tip, trigger:'item'},
+  legend:{...leg, data:RD.series.map(function(s){return s.name;}), top:4},
+  radar:{indicator:RD.indicators, radius:'60%', center:['50%','55%'], splitNumber:4,
+    axisName:{color:'#cbd7e8',fontSize:10.5},
+    splitLine:{lineStyle:{color:'rgba(148,163,184,.18)'}},
+    splitArea:{areaStyle:{color:['rgba(148,163,184,.03)','rgba(148,163,184,.07)']}},
+    axisLine:{lineStyle:{color:'rgba(148,163,184,.28)'}}},
+  series:[{type:'radar', data:RD.series.map(function(s,i){
+    var cs=['#fbbf24','#60a5fa','#f472b6'];
+    return {name:s.name, value:s.value, symbolSize:5, lineStyle:{width:2, color:cs[i]}, itemStyle:{color:cs[i]},
+      areaStyle:{color:['rgba(251,191,36,.12)','rgba(96,165,250,.16)','rgba(244,114,182,.12)'][i]}};
+  })}]
+});
+
+var maxMH=0; A.month_heat.forEach(function(x){ if(x[2]>maxMH) maxMH=x[2]; });
+chart('monthHeat', {
+  tooltip:{...tip, position:'top', formatter:function(p){return A.month_labels[p.value[0]]+' 月 · '+A.method_short[p.value[1]]+'<br><b>'+intf(p.value[2])+'</b> 条告警';}},
+  grid:{left:90,right:16,top:10,bottom:56},
+  xAxis:{type:'category', data:A.month_labels.map(function(m){return m+'月';}), ...axisL, axisLabel:{color:'#94a3b8',fontSize:10.5}},
+  yAxis:{type:'category', data:A.method_short, ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  visualMap:{min:0,max:maxMH, calculable:true, orient:'horizontal', left:'center', bottom:0, itemWidth:10, itemHeight:110, textStyle:{color:'#94a3b8',fontSize:10}, inRange:{color:['#13253d','#155e75','#0ea5e9','#22d3ee','#fbbf24','#fb7185']}},
+  series:[{type:'heatmap', data:A.month_heat, label:{show:true, color:'#e8eef9', fontSize:9.5}, itemStyle:{borderColor:'#0b1324', borderWidth:2, borderRadius:4}}]
+});
+</script>
+</body>
+</html>

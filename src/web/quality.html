@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据质量 · 多源证券行情数据治理</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+/* 质量复核清单：20 条全部展开；日期/行号/原因不折行，证据列留足可读宽度 */
+#qtable td:nth-child(2),#qtable td:nth-child(3),#qtable td:nth-child(7){white-space:nowrap}
+#qtable .pill{white-space:nowrap}
+#qtable td:nth-child(6){min-width:340px}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><div class="logo">HQ</div><div>
+    <h1>数据质量 · 先检验行情是否可信，再判断是否值得复核</h1>
+    <p>Job1 可信底稿：跨文件去重 + 双源裁决 + 异常分流（MultipleOutputs / Counter）</p>
+  </div></div>
+  <div class="topmeta">源间一致率 <b id="cr"></b><br>生成于 <span id="gen"></span></div>
+</div>
+<nav class="tabs" id="nav"></nav>
+<div class="chips" id="chips"></div>
+<main>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid g3">
+    <div class="panel"><h3>可信底稿来源结构 <span class="tag">4,837,780 行</span></h3>
+      <p class="note">DUAL_OK：双源一致；SINGLE_SINA：仅辅源（HF 指数代码冲突/缺主源）；SRC_DIFF：源间冲突（未决，不进模型）</p>
+      <div id="sourcePie" class="chart sm"></div></div>
+    <div class="panel"><h3>质量缺陷注入实验（Q） <span class="tag">10 万行 · 4,500 缺陷</span></h3>
+      <p class="note">互斥选行：重复 2% · 缺失 1% · 非法价格 0.5% · OHLC 冲突 0.5% · 源间不一致 0.5%；干净对照 95,500 行</p>
+      <div id="qevalChart" class="chart sm"></div></div>
+    <div class="panel"><h3>有效交易日状态分解 <span class="tag">2022–2025</span></h3>
+      <p class="note">上市期交易日 484.98 万 = 有效日 483.78 万 + 停牌/无行情 1.20 万；另有新股上市前 24.93 万交易日不计</p>
+      <div id="stateChart" class="chart sm"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>源间一致性：一致 vs 冲突 vs 单源 <span class="tag">对数</span></h3>
+      <p class="note">双源可比对 4,740,964 对 → 一致 4,740,960 对（99.9999%）；4 条为新浪成交量放大 100 倍的单位异常（已进冲突分区，待人工裁决）</p>
+      <div id="consistencyBar" class="chart sm"></div></div>
+    <div class="panel"><h3>Job1 质量原因码 <span class="tag">真实运行 Counters</span></h3>
+      <p class="note">16 条辅源异常（3 条 BAD_PRICE + 13 条 SUSPENDED）与 4 条 SRC_DIFF 均不进入可信底稿；无同源重复</p>
+      <div id="reasonBar" class="chart sm"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="panel"><h3>跳过原因 × 板块 热力图 <span class="tag">208,046 个被跳过证券日</span></h3>
+      <p class="note">行：5 类跳过原因；列：4 个板块。颜色越亮跳过越多——前史不足集中在双创；无成交额集中在指数冲突股票（深市为主）</p>
+      <div id="skipHeat" class="chart"></div></div>
+    <div class="panel"><h3>2025 各板块日收益分布 <span class="tag">箱线图 · 须线取 P1–P99 缩尾</span></h3>
+      <p class="note">主板涨跌停 ±10%，双创 ±20%，因此双创箱体与须线明显更宽；均值点以菱形标出</p>
+      <div id="boxRet" class="chart"></div></div>
+  </div>
+
+  <div class="panel" style="margin-bottom:14px">
+    <h3>可信底稿年度来源结构 · Sunburst <span class="tag">Hive Q6 · 年份 → 来源基线</span></h3>
+    <p class="note">内环=年份（2022–2025），外环=DUAL_OK 双源一致 / SINGLE_SINA 仅辅源；合计 4,837,780 = 4,740,960 + 96,820</p>
+    <div id="trustedSun" class="chart lg"></div>
+  </div>
+
+  <div class="section-title">质量复核清单 · quality_review（真实运行 20 条待裁决）</div>
+  <div class="panel">
+    <div class="tbl-wrap" style="max-height:none">
+      <table class="tbl" id="qtable">
+        <thead><tr><th>编号</th><th>证券（代码 / 名称）</th><th>日期</th><th>来源</th><th>原因</th><th>证据说明（悬停看原始串）</th><th class="num">行号/位置</th><th>处置</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-top:14px">
+    <div class="panel"><h3>数据质量评估结论</h3>
+      <ul class="bullets">
+        <li>主源（公开数据集 zcxi/suju）经字段类型、正价格、OHLC 边界校验后无脏行；其 000xxx 段混入 <b>26 个指数代码</b>（000001 上证指数、000016 上证50 等），已按“中位收盘价&gt;500”识别剔除，对应股票由新浪源补齐（SINGLE_SINA）。</li>
+        <li>辅源新浪：<b>13 条成交量=0</b>（SUSPENDED）、<b>3 条开盘价=0</b>（BAD_PRICE）、<b>4 条成交量×100 单位异常</b>（SRC_DIFF），均已分流，不进入可信底稿。</li>
+        <li>质量缺陷注入实验：<b>4,500 / 4,500 检出（recall=100%）</b>，95,500 条干净对照 <b>0 误报</b>；重复仅计一次，源间冲突进入待核不进模型。</li>
+        <li>有效日 4,837,780 中，<b>4,629,734（95.7%）</b>可评分；跳过主因：前史不足 20 日（102,929）、辅源无成交额（96,289）。</li>
+      </ul>
+    </div>
+    <div class="panel"><h3>质量缺陷注入实验明细</h3>
+      <div class="tbl-wrap" style="max-height:310px">
+        <table class="tbl" id="qevalTable">
+          <thead><tr><th>缺陷类型</th><th class="num">注入</th><th class="num">检出</th><th class="num">检出率</th><th>判定依据</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+<div class="foot">
+  <div>Job1：TrustBuilder · 3 Reducers · CombineTextInputFormat 未启用（106 maps）· 9,578,764 输入行 → 4,837,780 可信行</div>
+  <div>去重规则：同 (证券, 日期, 来源) 完全同值留一；异值转冲突；双源 OHLC 差异 &gt;0.1% 或量差 &gt;0.5% 转冲突</div>
+</div>
+<script src="assets/echarts.min.js"></script>
+<script src="data/data.js"></script>
+<script src="assets/common.js"></script>
+<script>
+renderNav('quality.html'); renderChips();
+var D=window.DASH, Q=D.quality, C=Q.consistency;
+document.getElementById('gen').textContent = D.meta.generated_at;
+document.getElementById('cr').textContent = (C.consistency_rate*100).toFixed(4)+'%';
+
+renderKpis('kpis', [
+  {label:'双源一致率', value:(C.consistency_rate*100).toFixed(4)+'%', sub:'DUAL_OK / (DUAL_OK + SRC_DIFF)', accent:'green'},
+  {label:'双源一致证券日', value:intf(C.dual_ok), sub:'主源与辅源 OHLC/量一致', accent:'cyan'},
+  {label:'源间冲突（待核）', value:intf(C.src_diff), sub:'新浪成交量×100（4 条）· 不进模型', accent:'pink'},
+  {label:'单源有效证券日', value:intf(C.single_sina), sub:'SINGLE_SINA · 主要来自 HF 指数代码冲突', accent:'gold'},
+  {label:'辅源异常记录', value:'16', sub:'BAD_PRICE 3 · SUSPENDED 13', accent:'purple'},
+  {label:'注入缺陷检出率 / 误报率', value:'100% / 0%', sub:'4,500/4,500 检出；95,500 干净行 0 误报', accent:'blue'}
+]);
+
+chart('sourcePie', {
+  tooltip:{...tip, trigger:'item', formatter:'{b}<br><b>{c}</b> ({d}%)'},
+  legend:{bottom:0, textStyle:{color:'#94a3b8',fontSize:11}, itemWidth:10, itemHeight:8},
+  series:[{type:'pie', radius:['42%','70%'], center:['50%','43%'], avoidLabelOverlap:true,
+    label:{color:'#cbd7e8',fontSize:11, formatter:function(p){return p.name+'\n'+intf(p.value);}},
+    itemStyle:{borderColor:'#111c31',borderWidth:2},
+    data:[{name:'DUAL_OK 双源一致',value:C.dual_ok,itemStyle:{color:'#22d3ee'}},
+          {name:'SINGLE_SINA 单源',value:C.single_sina,itemStyle:{color:'#fbbf24'}},
+          {name:'SRC_DIFF 源间冲突',value:C.src_diff,itemStyle:{color:'#fb7185'}}]}]
+});
+
+var qe=Q.qeval.by_type; var qnames={duplicate:'重复报送',missing:'字段缺失',bad_price:'非法价格',bad_ohlc:'OHLC 逻辑冲突',src_conflict:'源间不一致'};
+var qcols={duplicate:'#22d3ee',missing:'#60a5fa',bad_price:'#fbbf24',bad_ohlc:'#f472b6',src_conflict:'#a78bfa'};
+chart('qevalChart', {
+  grid:{left:74,right:30,top:16,bottom:26},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){return p[0].name+'<br>检出 <b>'+p[0].value+'</b> 条';}},
+  xAxis:{type:'category', data:qe.map(function(x){return qnames[x.defect_type]||x.defect_type;}), ...axisL, axisLabel:{...axisL.axisLabel, interval:0, fontSize:10}},
+  yAxis:[{type:'value', ...axisL, name:'条数', nameTextStyle:{color:'#64748b'}}, {type:'value', min:0, max:110, ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}, splitLine:{show:false}, name:'检出率', nameTextStyle:{color:'#64748b'}}],
+  series:[{type:'bar', barWidth:24, data:qe.map(function(x){return {value:x.injected, itemStyle:{color:qcols[x.defect_type]||'#60a5fa', borderRadius:[4,4,0,0]}};}), label:{show:true, position:'top', color:'#cbd7e8', fontSize:10}},
+          {type:'line', yAxisIndex:1, data:qe.map(function(x){return 100;}), symbol:'circle', symbolSize:6, lineStyle:{color:'#34d399', width:1.2, type:'dashed'}, itemStyle:{color:'#34d399'}, label:{show:true, formatter:'{c}%', color:'#34d399', fontSize:10}}]
+});
+
+var st=Q.state;
+var stateItems=[
+  {name:'上市期交易日', value:st.listed_days, c:'#60a5fa', note:'有效日 + 停牌/无行情'},
+  {name:'有效交易日', value:st.valid_days, c:'#22d3ee', note:'可信底稿（每证券日唯一）'},
+  {name:'停牌/无行情', value:st.missing_days, c:'#fbbf24', note:'当日无合格行情记录'},
+  {name:'新股无历史（上市前）', value:st.new_no_history_days, c:'#64748b', note:'上市前交易日，不计入有效日'}
+];
+chart('stateChart', {
+  grid:{left:118,right:72,top:8,bottom:24},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}, formatter:function(p){var it=stateItems[p[0].dataIndex]; return it.name+'<br><b>'+intf(it.value)+'</b><br>'+it.note;}},
+  xAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:function(v){return (v/10000).toFixed(0)+'万';}}},
+  yAxis:{type:'category', data:stateItems.map(function(x){return x.name;}).reverse(), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:10.5}},
+  series:[{type:'bar', barWidth:18, data:stateItems.map(function(x){return {value:x.value, itemStyle:{color:x.c, borderRadius:[0,4,4,0]}};}).reverse(),
+    label:{show:true, position:'right', color:'#e6edf7', fontSize:10.5, formatter:function(p){return intf(p.value);}}}]
+});
+
+chart('consistencyBar', {
+  grid:{left:120,right:60,top:14,bottom:24},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}},
+  xAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:function(v){return (v/10000).toFixed(0)+'万';}}},
+  yAxis:{type:'category', data:['DUAL_OK 双源一致','SINGLE_SINA 单源','SRC_DIFF 源间冲突'], ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11.5}},
+  series:[{type:'bar', barWidth:20, data:[C.dual_ok, C.single_sina, C.src_diff], itemStyle:{color:function(p){return ['#22d3ee','#fbbf24','#fb7185'][p.dataIndex];}, borderRadius:[0,4,4,0]},
+    label:{show:true, position:'right', color:'#e6edf7', fontSize:11, formatter:function(p){return intf(p.value);}}}]
+});
+
+chart('reasonBar', {
+  grid:{left:120,right:50,top:14,bottom:24},
+  tooltip:{...tip, trigger:'axis', axisPointer:{type:'shadow'}},
+  xAxis:{type:'value', ...axisL},
+  yAxis:{type:'category', data:['MAP_VALID','NORMAL_DUAL','NORMAL_SINGLE_SINA','CONFLICT_SRC_DIFF','ABNORMAL_SUSPENDED','ABNORMAL_BAD_PRICE'], ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  series:[{type:'bar', barWidth:18, data:[C.dual_ok+C.single_sina+C.src_diff, C.dual_ok, C.single_sina, C.src_diff, 13, 3], itemStyle:{color:'#60a5fa', borderRadius:[0,4,4,0]},
+    label:{show:true, position:'right', color:'#cbd7e8', fontSize:10.5, formatter:function(p){return intf(p.value);}}}]
+});
+
+var tb=document.querySelector('#qtable tbody');
+tb.innerHTML = Q.qreview.map(function(r){
+  var cls = r.reason==='SRC_DIFF' ? 'red' : (r.reason==='SUSPENDED' ? 'muted' : 'A');
+  var nm = r.sec_name ? '<br><span style="font-size:11px;color:#93a7c2">'+r.sec_name+'</span>' : '';
+  var line = (r.line_no==='—'||r.line_no==null||r.line_no==='') ? '—' : r.line_no;
+  var ev = r.evidence_text || r.evidence || '—';
+  return '<tr><td>'+r.record_id+'</td><td><b>'+r.sec_code+'</b>'+nm+'</td><td>'+r.trade_date+'</td><td>'+r.source+'</td><td><span class="pill '+cls+'" title="原始原因码：'+r.reason+'">'+(r.reason_cn||r.reason)+'</span></td><td title="原始证据：'+r.evidence+'">'+ev+'</td><td class="num">'+line+'</td><td>'+r.disposition+'</td></tr>';
+}).join('');
+
+var qtb=document.querySelector('#qevalTable tbody');
+var rules={duplicate:'同键完全同值 → 留一，其余进 duplicate',missing:'close 置空 → BAD_FIELD',bad_price:'四价置 0 → BAD_PRICE',bad_ohlc:'high=low×0.9 → BAD_OHLC',src_conflict:'注入辅源行四价×1.02 → SRC_DIFF'};
+qtb.innerHTML = qe.map(function(x){
+  return '<tr><td>'+(qnames[x.defect_type]||x.defect_type)+'</td><td class="num">'+intf(x.injected)+'</td><td class="num">'+intf(x.detected)+'</td><td class="num" style="color:#34d399">'+(x.recall*100).toFixed(1)+'%</td><td>'+rules[x.defect_type]+'</td></tr>';
+}).join('') + '<tr><td><b>干净对照</b></td><td class="num">'+intf(Q.qeval.overall.clean_control)+'</td><td class="num">0</td><td class="num" style="color:#34d399">0.0% 误报</td><td>未被注入的干净行，全部进入正常分区</td></tr>';
+
+// ================= v2 高级图表：跳过原因×板块 热力图 / 板块收益箱线图 =================
+var SH=Q.skip_heat_meta;
+var boardCN={SH_MAIN:'沪市主板',SZ_MAIN:'深市主板',SH_STAR:'科创板',SZ_CHINEXT:'创业板'};
+var maxSkip=0; Q.skip_heat.forEach(function(x){if(x[2]>maxSkip)maxSkip=x[2];});
+chart('skipHeat', {
+  tooltip:{...tip, position:'top', formatter:function(p){return boardCN[SH.boards[p.value[0]]]+' · '+SH.reasons[p.value[1]]+'<br><b>'+intf(p.value[2])+'</b> 个证券日';}},
+  grid:{left:112,right:16,top:10,bottom:70},
+  xAxis:{type:'category', data:SH.boards.map(function(b){return boardCN[b];}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  yAxis:{type:'category', data:SH.reasons, ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  visualMap:{min:0,max:maxSkip,orient:'horizontal',left:'center',bottom:0,itemWidth:10,itemHeight:110,textStyle:{color:'#94a3b8',fontSize:10},inRange:{color:['#13253d','#1e3a5f','#155e75','#0ea5e9','#22d3ee','#fbbf24','#fb7185']}},
+  series:[{type:'heatmap', data:Q.skip_heat, label:{show:true,color:'#e8eef9',fontSize:10.5}, itemStyle:{borderColor:'#0b1324',borderWidth:2,borderRadius:4}}]
+});
+
+var BR=Q.box_ret;
+var brNames={SH_MAIN:'沪市主板',SZ_MAIN:'深市主板',SH_STAR:'科创板',SZ_CHINEXT:'创业板'};
+chart('boxRet', {
+  tooltip:{...tip, trigger:'item', formatter:function(p){
+     if(p.seriesType==='boxplot'){var v=p.value; return brNames[BR[p.dataIndex].board]+'（n='+intf(BR[p.dataIndex].n)+'）<br>P1 '+v[0]+'% · Q1 '+v[1]+'% · 中位 '+v[2]+'% · Q3 '+v[3]+'% · P99 '+v[4]+'%';}
+     return '均值 '+p.value[1]+'%';
+  }},
+  grid:{left:56,right:18,top:26,bottom:30},
+  xAxis:{type:'category', data:BR.map(function(x){return brNames[x.board];}), ...axisL, axisLabel:{color:'#cbd7e8',fontSize:11}},
+  yAxis:{type:'value', ...axisL, axisLabel:{...axisL.axisLabel, formatter:'{value}%'}, name:'日涨跌幅 %', nameTextStyle:{color:'#64748b'}},
+  series:[{type:'boxplot', data:BR.map(function(x){return x.value;}), itemStyle:{color:'rgba(34,211,238,.18)', borderColor:'#22d3ee', borderWidth:1.6}, emphasis:{itemStyle:{borderColor:'#fbbf24', shadowBlur:8}}},
+          {type:'scatter', data:BR.map(function(x,i){return [i, x.mean];}), symbol:'diamond', symbolSize:9, itemStyle:{color:'#fbbf24'}, z:3}]
+});
+// ================= v2 高级图表：可信底稿年度来源结构 Sunburst（Hive Q6） =================
+if(Q.trusted_year && Q.trusted_year.length){
+  var TY=Q.trusted_year;
+  var yrs=[]; TY.forEach(function(x){ if(yrs.indexOf(x.yr)<0) yrs.push(x.yr); }); yrs.sort();
+  var kids=yrs.map(function(y){
+    var sub=TY.filter(function(x){return x.yr===y;});
+    var tot=0; sub.forEach(function(x){tot+=x.cnt;});
+    return {name:y, value:tot, children:sub.map(function(x){return {name:x.baseline, value:x.cnt};})};
+  });
+  chart('trustedSun', {
+    tooltip:{...tip, formatter:function(p){var nm=p.name; if(nm==='DUAL_OK') nm='DUAL_OK 双源一致'; if(nm==='SINGLE_SINA') nm='SINGLE_SINA 仅辅源'; return nm+'<br><b>'+intf(p.value)+'</b> 证券日 ('+p.percent+'%)';}},
+    series:[{type:'sunburst', radius:['18%','82%'], center:['50%','53%'], sort:null,
+      data:kids,
+      itemStyle:{borderColor:'#0b1324',borderWidth:2},
+      levels:[{},
+              {r0:'18%', r:'48%', itemStyle:{borderWidth:2}, label:{color:'#e8eef9',fontSize:12,fontWeight:600}},
+              {r0:'48%', r:'82%', itemStyle:{borderWidth:2}, label:{color:'#0b1324',fontSize:10.5,position:'inside'}}],
+      color:['#22d3ee','#fbbf24','#34d399','#a78bfa','#60a5fa','#f472b6','#0ea5e9','#f59e0b']
+    }]
+  });
+}
+</script>
+</body>
+</html>
